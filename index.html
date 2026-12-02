@@ -67,6 +67,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
       <div class="hz" id="rHz">&nbsp;</div>
       <div class="meter"><i id="hold"></i></div>
       <div class="hz">Treffer: <b id="score">0</b></div>
+      <div class="hz" id="lvlTxt">Pegel</div>
+      <div class="meter"><i id="lvl" style="background:var(--cobalt)"></i></div>
     </div>
   </div>
 
@@ -189,7 +191,8 @@ function toggleDrone() {
 function yin(buf, sr) {
   const n = buf.length, half = n >> 1;
   let rms = 0; for (let i = 0; i < n; i++) rms += buf[i] * buf[i];
-  if (Math.sqrt(rms / n) < 0.012) return -1;                 // zu leise → Stille
+  lastRms = Math.sqrt(rms / n);                              // für die Pegelanzeige merken
+  if (lastRms < 0.002) return -1;                            // zu leise → Stille
   const d = new Float32Array(half);
   for (let tau = 1; tau < half; tau++) {                      // Differenzfunktion
     let s = 0; for (let i = 0; i < half; i++) { const x = buf[i] - buf[i + tau]; s += x * x; } d[tau] = s;
@@ -205,8 +208,11 @@ function yin(buf, sr) {
       return sr / (tau + shift);
     }
   }
-  return -1;
+  let bt = -1, bv = 0.35;                                    // Fallback: globales Minimum
+  for (let tau = minTau; tau < maxTau; tau++) if (d[tau] < bv) { bv = d[tau]; bt = tau; }
+  return bt > 0 ? sr / bt : -1;
 }
+let lastRms = 0;
 
 /* Cent relativ zum Grundton → nächste Stufe (inkl. Oktave darunter/darüber) */
 function nearest(c) {
@@ -280,14 +286,23 @@ const ro = new ResizeObserver(draw); ro.observe(cv);
 /* ---------- Mikrofon (funktioniert nur außerhalb der Claude-Vorschau) ---------- */
 let live = false;
 async function startMic() {
+  const a = getAC(); const resumed = a.resume();             // noch innerhalb der Klick-Geste
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
-    const a = getAC(); await a.resume();
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}}); }
+    catch (e) { stream = await navigator.mediaDevices.getUserMedia({audio:true}); } // manche Geräte lehnen Constraints ab
+    await resumed;
+    window._micStream = stream;                              // Referenz halten, sonst stoppt Safari den Stream
     const an = a.createAnalyser(); an.fftSize = 2048;
     a.createMediaStreamSource(stream).connect(an);
     const buf = new Float32Array(an.fftSize);
     live = true; hist.length = 0; $('micBtn').textContent = '🎤 läuft'; $('msg').textContent = '';
-    setInterval(() => { an.getFloatTimeDomainData(buf); feed(yin(buf, a.sampleRate), performance.now(), true); }, 50);
+    setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      feed(yin(buf, a.sampleRate), performance.now(), true);
+      $('lvl').style.width = Math.min(100, lastRms * 400) + '%'; // Eingangspegel sichtbar machen
+      $('lvlTxt').textContent = a.state === 'running' ? 'Pegel' : 'Audio pausiert – tippe erneut auf Start';
+    }, 50);
     (function loop() { draw(); requestAnimationFrame(loop); })();
   } catch (e) {
     $('msg').innerHTML = '<b>Mikrofon nicht verfügbar.</b> In der Claude-Vorschau ist das Mikrofon gesperrt. Öffne die HTML-Datei direkt im Browser (über HTTPS, z. B. auf deinem Webspace) – oder nimm dich mit der Sprachmemo-App auf und tippe auf „Aufnahme analysieren“.';
@@ -332,7 +347,7 @@ function setTarget(i, play) {
 
 /* ---------- Events ---------- */
 $('steps').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTarget(+b.dataset.i, true); });
-$('micBtn').addEventListener('click', () => { if (!live) startMic(); });
+$('micBtn').addEventListener('click', () => { if (!live) startMic(); else getAC().resume(); });
 $('file').addEventListener('change', e => { if (e.target.files[0]) analyzeFile(e.target.files[0]); e.target.value = ''; });
 $('scaleBtn').addEventListener('click', () => {
   const a = getAC(), t0 = a.currentTime + .05;
