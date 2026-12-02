@@ -88,7 +88,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
     <label>Maqam <select id="maqam"></select></label>
     <label>Grundton <select id="root"></select></label>
     <label>Feinstimmung (Cent) <input id="fine" type="number" step="5" min="-50" max="50" value="25"></label>
-    <label>Toleranz <select id="tol"><option value="15">±15 ¢ streng</option><option value="25" selected>±25 ¢ normal</option><option value="40">±40 ¢ locker</option></select></label>
+    <label>Toleranz <select id="tol"><option value="15">±15 ¢ streng</option><option value="25" selected>±25 ¢ normal</option><option value="40">±40 ¢ locker</option><option value="50">±50 ¢ Anfänger</option></select></label>
   </div>
 
   <div class="note"><b>So übst du:</b> Ziel-Stufe antippen (blauer Rahmen) → Ton anhören → mitsingen und halten, bis der Balken voll ist. Für die Drone <b>Kopfhörer</b> nutzen, sonst hört das Mikrofon die Drone statt dich. ↑ bei einem Ton = Viertelton höher (z. B. Rast, Bayati, Saba). Voreinstellung C +25 ¢ ≈ 133 Hz entspricht der Aufnahme von Ahmed al-Amin.</div>
@@ -117,6 +117,7 @@ for (let midi = 45; midi <= 64; midi++) ROOTS.push({midi, name: T12[midi % 12] +
 /* ---------- DOM-Helfer ---------- */
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d');
+const probe = document.body.appendChild(document.createElement('span')); probe.hidden = true; // Farb-Helfer
 
 /* ---------- Zustand (Einstellungen werden lokal gemerkt, falls erlaubt) ---------- */
 let st = {maqam:'nahawand', root:48, fine:25, tol:25};
@@ -239,7 +240,7 @@ function feed(hz, t, live) {
   $('rHz').textContent = hz.toFixed(1) + ' Hz';
   // Zielprüfung: gilt für die Ziel-Stufe in jeder Oktave
   const tc = maq().c[target], dTgt = [-1200, 0, 1200].map(o => c - (tc + o)).reduce((a, b) => Math.abs(a) < Math.abs(b) ? a : b);
-  holdMs = Math.abs(dTgt) <= st.tol ? holdMs + 50 : Math.max(0, holdMs - 100);
+  holdMs = Math.abs(dTgt) <= st.tol ? holdMs + 50 : Math.max(0, holdMs - 25); // Ausreißer kosten wenig
   if (holdMs >= HOLD_NEED) { score++; $('score').textContent = score; holdMs = 0; if (seqOn) nextSeq(); }
   updHold();
   document.querySelectorAll('#steps button').forEach(b => b.classList.toggle('hit', ok && +b.dataset.i === nb.i));
@@ -251,8 +252,8 @@ function draw() {
   const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  const css = getComputedStyle(document.documentElement);
-  const col = k => css.getPropertyValue(k).trim() || '#888';
+  // Browser liefern light-dark(...) roh zurück; über color auf einem Hilfselement wird daraus rgb(...)
+  const col = k => { probe.style.color = `var(${k})`; return getComputedStyle(probe).color; };
   const lo = -500, hi = 1500, y = c => H - 14 - (c - lo) / (hi - lo) * (H - 28);
   const lab = W > 420 ? 46 : 34;
   // Stufen-Linien
