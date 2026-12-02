@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maqam Trainer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: ruhig, konzentriert – ein Übungsraum, kein Spiel
+   IDEA: eine Iznik-Fliese als Stimmband – die Maqam-Stufen als Linien, deine Stimme als Faden darüber
+   PICTURE: live Tonhöhen-Kurve mit den Stufen des Maqams, großer Treffer-Anzeiger daneben
+   COLOUR and TYPE: tiefes Nachtgrün-Schwarz, Iznik-Türkis = Treffer, Koralle = daneben; Readex Pro (Latein + Arabisch)
+   LAYOUT: oben Kurve + Anzeige, darunter Stufen-Tasten, dann Einstellungen; unter 600px gestapelt */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f4f1ea,#0c1214);--panel:light-dark(#ffffff,#131c1f);--ink:light-dark(#11201f,#e8efe9);
+ --mute:light-dark(#5b6b68,#8fa39e);--line:light-dark(#d9d3c6,#24343a);
+ --ok:light-dark(#0f8f84,#2ec4b6);--off:light-dark(#c8441f,#ef6f4a);--cobalt:light-dark(#1d4fa0,#5b8def)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Readex Pro",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,40px) max(4vw,14px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 4px;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 18px}
+.top{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px}
+.fig{position:relative;min-height:340px;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.read{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:6px;justify-content:center;text-align:center}
+.deg{font-size:52px;font-weight:700;line-height:1}
+.cents{font-size:22px;font-weight:600}
+.hz{color:var(--mute);font-size:14px}
+.meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin-top:8px}
+.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .1s}
+.ok{color:var(--ok)}.off{color:var(--off)}
+.steps{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;margin:16px 0}
+.steps button{min-height:64px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;cursor:pointer;padding:6px 2px;line-height:1.2}
+.steps button b{display:block;font-size:18px}.steps button small{color:var(--mute);font-size:13px}
+.steps button.tgt{border:2px solid var(--cobalt)}
+.steps button.hit{background:color-mix(in srgb,var(--ok) 25%,var(--panel))}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+.btn{min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+.btn.pri{background:var(--ok);border-color:var(--ok);color:#06211e}
+.btn[aria-pressed=true]{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
+label{font-size:14px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
+select,input{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--cobalt);outline-offset:2px}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:8px}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;color:var(--mute);font-size:14px;margin-top:14px}
+.note b{color:var(--ink)}
+#msg:empty{display:none}
+.ar{font-size:20px}
+@media(max-width:600px){.top{grid-template-columns:1fr}.fig{min-height:260px}.steps{grid-template-columns:repeat(4,minmax(0,1fr))}.deg{font-size:40px}}
+@media(prefers-reduced-motion:reduce){.meter i{transition:none}}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1>Maqam Trainer <span class="ar" id="arName">نهاوند</span></h1>
+  <p class="sub" id="subline">Tippe eine Stufe zum Anhören, dann sing sie nach.</p>
+
+  <div class="top">
+    <div class="fig"><canvas id="cv" aria-label="Tonhöhen-Verlauf"></canvas></div>
+    <div class="read" aria-live="polite">
+      <div class="hz">Ziel: <span id="tgtName">–</span></div>
+      <div class="deg" id="rDeg">–</div>
+      <div class="cents" id="rCents">bereit</div>
+      <div class="hz" id="rHz">&nbsp;</div>
+      <div class="meter"><i id="hold"></i></div>
+      <div class="hz">Treffer: <b id="score">0</b></div>
+    </div>
+  </div>
+
+  <div class="steps" id="steps"></div>
+
+  <div class="row">
+    <button class="btn pri" id="micBtn">🎤 Mikrofon starten</button>
+    <label class="btn" style="flex-direction:row;align-items:center;color:var(--ink)">Aufnahme analysieren
+      <input type="file" id="file" accept="audio/*,video/*" hidden></label>
+    <button class="btn" id="scaleBtn">Tonleiter vorspielen</button>
+    <button class="btn" id="droneBtn" aria-pressed="false">Drone (Grundton)</button>
+    <button class="btn" id="seqBtn" aria-pressed="false">Übung: Tonleiter</button>
+  </div>
+  <div class="note" id="msg"></div>
+
+  <div class="set">
+    <label>Maqam <select id="maqam"></select></label>
+    <label>Grundton <select id="root"></select></label>
+    <label>Feinstimmung (Cent) <input id="fine" type="number" step="5" min="-50" max="50" value="25"></label>
+    <label>Toleranz <select id="tol"><option value="15">±15 ¢ streng</option><option value="25" selected>±25 ¢ normal</option><option value="40">±40 ¢ locker</option></select></label>
+  </div>
+
+  <div class="note"><b>So übst du:</b> Ziel-Stufe antippen (blauer Rahmen) → Ton anhören → mitsingen und halten, bis der Balken voll ist. Für die Drone <b>Kopfhörer</b> nutzen, sonst hört das Mikrofon die Drone statt dich. ↑ bei einem Ton = Viertelton höher (z. B. Rast, Bayati, Saba). Voreinstellung C +25 ¢ ≈ 133 Hz entspricht der Aufnahme von Ahmed al-Amin.</div>
+</div>
+
+<script>
+{
+/* ---------- Daten: Maqamat als Cent-Abstände vom Grundton ---------- */
+const MAQ = [
+  {id:'nahawand',  n:'Nahawand (absteigend)', ar:'نهاوند', c:[0,200,300,500,700,800,1000,1200]},
+  {id:'nahawandA', n:'Nahawand (aufsteigend)', ar:'نهاوند', c:[0,200,300,500,700,800,1100,1200]},
+  {id:'kurd',   n:'Kurd',   ar:'كرد',   c:[0,100,300,500,700,800,1000,1200]},
+  {id:'hijaz',  n:'Hijaz',  ar:'حجاز',  c:[0,100,400,500,700,800,1000,1200]},
+  {id:'rast',   n:'Rast',   ar:'رست',   c:[0,200,350,500,700,900,1050,1200]},
+  {id:'bayati', n:'Bayati', ar:'بياتي', c:[0,150,300,500,700,800,1000,1200]},
+  {id:'saba',   n:'Saba',   ar:'صبا',   c:[0,150,300,400,700,800,1000,1100]},
+  {id:'ajam',   n:'Ajam',   ar:'عجم',   c:[0,200,400,500,700,900,1100,1200]}
+];
+// saubere 12-Ton-Liste (Index = Halbtöne über C)
+const T12 = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
+
+/* Grundton-Auswahl: A2 bis E4 (typischer Männer- und Frauenbereich) */
+const ROOTS = [];
+for (let midi = 45; midi <= 64; midi++) ROOTS.push({midi, name: T12[midi % 12] + (Math.floor(midi / 12) - 1)});
+
+/* ---------- DOM-Helfer ---------- */
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+
+/* ---------- Zustand (Einstellungen werden lokal gemerkt, falls erlaubt) ---------- */
+let st = {maqam:'nahawand', root:48, fine:25, tol:25};
+try { Object.assign(st, JSON.parse(localStorage.getItem('maqamTrainer') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('maqamTrainer', JSON.stringify(st)); } catch (e) {} };
+
+let target = 0;          // Index der Ziel-Stufe
+let score = 0;           // Anzahl gehaltener Treffer
+let holdMs = 0;          // wie lange der Ton schon im Toleranzbereich ist
+let seqOn = false, seqIdx = 0; // Tonleiter-Übung
+const HOLD_NEED = 1200;  // ms halten für einen Treffer
+const hist = [];         // Verlauf: {t, c} (c = Cent relativ zum Grundton, null = Stille)
+
+const maq = () => MAQ.find(m => m.id === st.maqam) || MAQ[0];
+const rootHz = () => 440 * 2 ** ((st.root - 69) / 12) * 2 ** (st.fine / 1200);
+
+/* Name einer Stufe: Grundton + Cent → Notenname, Viertelton als ↑ */
+function degName(c) {
+  const abs = (st.root % 12) * 100 + c;
+  const semi = Math.floor(abs / 100 + 1e-6), rem = abs - semi * 100;
+  return T12[((semi % 12) + 12) % 12] + (rem >= 25 ? '↑' : '');
+}
+
+/* ---------- UI aufbauen ---------- */
+$('maqam').innerHTML = MAQ.map(m => `<option value="${m.id}">${m.n} – ${m.ar}</option>`).join('');
+$('root').innerHTML = ROOTS.map(r => `<option value="${r.midi}">${r.name}</option>`).join('');
+$('maqam').value = st.maqam; $('root').value = st.root; $('fine').value = st.fine; $('tol').value = st.tol;
+
+function renderSteps() {
+  const m = maq();
+  $('arName').textContent = m.ar;
+  $('steps').innerHTML = m.c.map((c, i) =>
+    `<button data-i="${i}" class="${i === target ? 'tgt' : ''}"><b>${degName(c)}</b><small>Stufe ${i + 1} · ${c}¢</small></button>`).join('');
+  $('tgtName').textContent = `Stufe ${target + 1} (${degName(m.c[target])})`;
+}
+renderSteps();
+
+/* ---------- Audio: Referenztöne & Drone ---------- */
+let ac = null;
+const getAC = () => (ac ||= new (window.AudioContext || window.webkitAudioContext)());
+let wave = null;
+function ney() { // weicher Klang mit wenigen Obertönen (Richtung Ney/Orgel)
+  if (!wave) wave = getAC().createPeriodicWave(new Float32Array([0,1,.45,.2,.1,.05]), new Float32Array(6));
+  return wave;
+}
+function tone(hz, start, dur, vol = .25) {
+  const a = getAC(), o = a.createOscillator(), g = a.createGain();
+  o.setPeriodicWave(ney()); o.frequency.value = hz;
+  g.gain.setValueAtTime(0, start);
+  g.gain.linearRampToValueAtTime(vol, start + .05);           // weicher Einsatz
+  g.gain.setValueAtTime(vol, start + dur - .12);
+  g.gain.linearRampToValueAtTime(0, start + dur);              // weiches Ende
+  o.connect(g).connect(a.destination); o.start(start); o.stop(start + dur + .02);
+}
+const hzOf = c => rootHz() * 2 ** (c / 1200);
+
+let drone = null;
+function toggleDrone() {
+  const a = getAC();
+  if (drone) { drone.g.gain.setTargetAtTime(0, a.currentTime, .1); drone.os.forEach(o => o.stop(a.currentTime + .5)); drone = null; }
+  else {
+    const g = a.createGain(); g.gain.value = 0; g.connect(a.destination);
+    const os = [rootHz() / 2, rootHz() * 0.75].map(hz => { // Grundton eine Oktave tiefer + Quinte darunter-ish
+      const o = a.createOscillator(); o.setPeriodicWave(ney()); o.frequency.value = hz; o.connect(g); o.start(); return o; });
+    g.gain.setTargetAtTime(.12, a.currentTime, .2);
+    drone = {g, os};
+  }
+  $('droneBtn').setAttribute('aria-pressed', !!drone);
+}
+
+/* ---------- Tonhöhen-Erkennung (YIN-Algorithmus) ---------- */
+function yin(buf, sr) {
+  const n = buf.length, half = n >> 1;
+  let rms = 0; for (let i = 0; i < n; i++) rms += buf[i] * buf[i];
+  if (Math.sqrt(rms / n) < 0.012) return -1;                 // zu leise → Stille
+  const d = new Float32Array(half);
+  for (let tau = 1; tau < half; tau++) {                      // Differenzfunktion
+    let s = 0; for (let i = 0; i < half; i++) { const x = buf[i] - buf[i + tau]; s += x * x; } d[tau] = s;
+  }
+  let run = 0; d[0] = 1;
+  for (let tau = 1; tau < half; tau++) { run += d[tau]; d[tau] = d[tau] * tau / (run || 1); } // normalisieren
+  const minTau = Math.floor(sr / 1000), maxTau = Math.min(half - 1, Math.floor(sr / 65));
+  for (let tau = minTau; tau < maxTau; tau++) {
+    if (d[tau] < 0.15) {                                     // erste Senke unter Schwelle
+      while (tau + 1 < maxTau && d[tau + 1] < d[tau]) tau++;
+      const a = d[tau - 1], b = d[tau], c = d[tau + 1];       // parabolische Verfeinerung
+      const shift = (a - c) / (2 * (a - 2 * b + c) || 1);
+      return sr / (tau + shift);
+    }
+  }
+  return -1;
+}
+
+/* Cent relativ zum Grundton → nächste Stufe (inkl. Oktave darunter/darüber) */
+function nearest(c) {
+  const m = maq().c; let best = null;
+  for (const oct of [-1200, 0, 1200]) m.forEach((v, i) => {
+    const dv = c - (v + oct);
+    if (!best || Math.abs(dv) < Math.abs(best.dv)) best = {i, dv, v: v + oct};
+  });
+  return best;
+}
+
+/* Einen gemessenen Wert verarbeiten (live oder aus Datei) */
+function feed(hz, t, live) {
+  const c = hz > 0 ? 1200 * Math.log2(hz / rootHz()) : null;
+  hist.push({t, c});
+  if (!live) return;
+  while (hist.length && t - hist[0].t > 8000) hist.shift();   // nur letzte 8 s anzeigen
+  if (c === null) { $('rCents').textContent = '…'; $('rHz').innerHTML = '&nbsp;'; holdMs = Math.max(0, holdMs - 50); updHold(); return; }
+  const nb = nearest(c), ok = Math.abs(nb.dv) <= st.tol;
+  $('rDeg').textContent = degName(((nb.v % 1200) + 1200) % 1200);
+  $('rDeg').className = 'deg ' + (ok ? 'ok' : 'off');
+  $('rCents').textContent = (nb.dv > 0 ? '+' : '') + Math.round(nb.dv) + ' ¢ ' + (ok ? '✓' : nb.dv > 0 ? 'zu hoch' : 'zu tief');
+  $('rCents').className = 'cents ' + (ok ? 'ok' : 'off');
+  $('rHz').textContent = hz.toFixed(1) + ' Hz';
+  // Zielprüfung: gilt für die Ziel-Stufe in jeder Oktave
+  const tc = maq().c[target], dTgt = [-1200, 0, 1200].map(o => c - (tc + o)).reduce((a, b) => Math.abs(a) < Math.abs(b) ? a : b);
+  holdMs = Math.abs(dTgt) <= st.tol ? holdMs + 50 : Math.max(0, holdMs - 100);
+  if (holdMs >= HOLD_NEED) { score++; $('score').textContent = score; holdMs = 0; if (seqOn) nextSeq(); }
+  updHold();
+  document.querySelectorAll('#steps button').forEach(b => b.classList.toggle('hit', ok && +b.dataset.i === nb.i));
+}
+const updHold = () => { $('hold').style.width = Math.min(100, holdMs / HOLD_NEED * 100) + '%'; };
+
+/* ---------- Zeichnen: Stufen-Linien + Stimm-Kurve ---------- */
+function draw() {
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const css = getComputedStyle(document.documentElement);
+  const col = k => css.getPropertyValue(k).trim() || '#888';
+  const lo = -500, hi = 1500, y = c => H - 14 - (c - lo) / (hi - lo) * (H - 28);
+  const lab = W > 420 ? 46 : 34;
+  // Stufen-Linien
+  ctx.font = '13px "Readex Pro",sans-serif'; ctx.textBaseline = 'middle';
+  for (const oct of [-1200, 0, 1200]) maq().c.forEach((v, i) => {
+    const c = v + oct; if (c < lo || c > hi) return;
+    const yy = y(c), isT = i === target;
+    ctx.strokeStyle = isT ? col('--cobalt') : col('--line'); ctx.lineWidth = isT ? 2 : 1;
+    ctx.beginPath(); ctx.moveTo(lab, yy); ctx.lineTo(W, yy); ctx.stroke();
+    if (oct === 0 || i === 0) { ctx.fillStyle = isT ? col('--cobalt') : col('--mute'); ctx.fillText(degName(((c % 1200) + 1200) % 1200), 6, yy); }
+  });
+  // Stimm-Kurve
+  if (hist.length > 1) {
+    const t1 = hist[hist.length - 1].t, t0 = live ? t1 - 8000 : hist[0].t, span = Math.max(1, t1 - t0);
+    const x = t => lab + (t - t0) / span * (W - lab - 8);
+    ctx.lineWidth = 3; ctx.lineCap = 'round';
+    let prev = null;
+    for (const p of hist) {
+      if (p.c === null || p.c < lo || p.c > hi) { prev = null; continue; }
+      const ok = Math.abs(nearest(p.c).dv) <= st.tol;
+      if (prev) { ctx.strokeStyle = ok ? col('--ok') : col('--off'); ctx.beginPath(); ctx.moveTo(x(prev.t), y(prev.c)); ctx.lineTo(x(p.t), y(p.c)); ctx.stroke(); }
+      prev = p;
+    }
+  } else {
+    ctx.fillStyle = col('--mute'); ctx.textAlign = 'center';
+    ctx.fillText('Hier erscheint deine Stimme', (W + lab) / 2, H / 2); ctx.textAlign = 'start';
+  }
+}
+const ro = new ResizeObserver(draw); ro.observe(cv);
+
+/* ---------- Mikrofon (funktioniert nur außerhalb der Claude-Vorschau) ---------- */
+let live = false;
+async function startMic() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+    const a = getAC(); await a.resume();
+    const an = a.createAnalyser(); an.fftSize = 2048;
+    a.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    live = true; hist.length = 0; $('micBtn').textContent = '🎤 läuft'; $('msg').textContent = '';
+    setInterval(() => { an.getFloatTimeDomainData(buf); feed(yin(buf, a.sampleRate), performance.now(), true); }, 50);
+    (function loop() { draw(); requestAnimationFrame(loop); })();
+  } catch (e) {
+    $('msg').innerHTML = '<b>Mikrofon nicht verfügbar.</b> In der Claude-Vorschau ist das Mikrofon gesperrt. Öffne die HTML-Datei direkt im Browser (über HTTPS, z. B. auf deinem Webspace) – oder nimm dich mit der Sprachmemo-App auf und tippe auf „Aufnahme analysieren“.';
+  }
+}
+
+/* ---------- Datei-Analyse: Sprachmemo / Video hochladen ---------- */
+async function analyzeFile(f) {
+  $('msg').textContent = 'Analysiere …';
+  try {
+    const a = getAC(), audio = await a.decodeAudioData(await f.arrayBuffer());
+    const data = audio.getChannelData(0), sr = audio.sampleRate, win = 2048, hop = 1024;
+    live = false; hist.length = 0;
+    const stats = maq().c.map(() => ({n:0, sum:0}));
+    let voiced = 0, inTol = 0;
+    for (let i = 0; i + win < data.length; i += hop) {
+      const hz = yin(data.subarray(i, i + win), sr), t = i / sr * 1000;
+      feed(hz, t, false);
+      if (hz > 0) {
+        const nb = nearest(1200 * Math.log2(hz / rootHz())); voiced++;
+        if (Math.abs(nb.dv) <= st.tol) inTol++;
+        if (Math.abs(nb.dv) <= 60) { stats[nb.i].n++; stats[nb.i].sum += nb.dv; } // Abweichung je Stufe
+      }
+      if (i % (hop * 200) === 0) await new Promise(r => setTimeout(r)); // UI nicht blockieren
+    }
+    draw();
+    const pct = voiced ? Math.round(inTol / voiced * 100) : 0;
+    const per = stats.map((s, i) => s.n > 5 ? `${degName(maq().c[i])}: ${s.sum / s.n > 0 ? '+' : ''}${Math.round(s.sum / s.n)} ¢` : null).filter(Boolean).join(' · ');
+    $('msg').innerHTML = `<b>${pct}% der gesungenen Zeit</b> innerhalb ±${st.tol} ¢ einer Stufe. Durchschnittliche Abweichung je Stufe: ${per || '–'}`;
+  } catch (e) { $('msg').textContent = 'Datei konnte nicht gelesen werden (' + e.message + ').'; }
+}
+
+/* ---------- Tonleiter-Übung ---------- */
+function seqOrder() { const n = maq().c.length; return [...Array(n).keys(), ...[...Array(n - 1).keys()].reverse()]; }
+function nextSeq() {
+  const o = seqOrder(); seqIdx = (seqIdx + 1) % o.length; setTarget(o[seqIdx], true);
+}
+function setTarget(i, play) {
+  target = i; holdMs = 0; updHold(); renderSteps(); draw();
+  if (play) { const a = getAC(); tone(hzOf(maq().c[i]), a.currentTime + .05, 1.1); }
+}
+
+/* ---------- Events ---------- */
+$('steps').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTarget(+b.dataset.i, true); });
+$('micBtn').addEventListener('click', () => { if (!live) startMic(); });
+$('file').addEventListener('change', e => { if (e.target.files[0]) analyzeFile(e.target.files[0]); e.target.value = ''; });
+$('scaleBtn').addEventListener('click', () => {
+  const a = getAC(), t0 = a.currentTime + .05;
+  seqOrder().forEach((i, k) => tone(hzOf(maq().c[i]), t0 + k * .6, .58)); // hoch und wieder runter
+});
+$('droneBtn').addEventListener('click', toggleDrone);
+$('seqBtn').addEventListener('click', () => {
+  seqOn = !seqOn; $('seqBtn').setAttribute('aria-pressed', seqOn);
+  if (seqOn) { seqIdx = 0; setTarget(0, true); }
+});
+const onSet = () => {
+  st = {maqam:$('maqam').value, root:+$('root').value, fine:+$('fine').value || 0, tol:+$('tol').value};
+  save(); if (target >= maq().c.length) target = 0;
+  if (drone) { toggleDrone(); toggleDrone(); }                  // Drone auf neuen Grundton setzen
+  $('subline').textContent = `Grundton ${rootHz().toFixed(1)} Hz · tippe eine Stufe zum Anhören, dann sing sie nach.`;
+  renderSteps(); draw();
+};
+['maqam','root','fine','tol'].forEach(id => $(id).addEventListener('change', onSet));
+onSet();
+}
+</script>
+</body>
+</html>
