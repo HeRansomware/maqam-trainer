@@ -32,7 +32,8 @@ h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 4px;text-wrap:bala
 .meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin-top:8px}
 .meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .1s}
 .ok{color:var(--ok)}.off{color:var(--off)}
-.steps{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;margin:16px 0}
+.steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin:16px 0}
+.steps button.low{border-style:dashed}
 .steps button{min-height:64px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;cursor:pointer;padding:6px 2px;line-height:1.2}
 .steps button b{display:block;font-size:18px}.steps button small{color:var(--mute);font-size:13px}
 .steps button.tgt{border:2px solid var(--cobalt)}
@@ -124,7 +125,7 @@ let st = {maqam:'nahawand', root:48, fine:25, tol:25};
 try { Object.assign(st, JSON.parse(localStorage.getItem('maqamTrainer') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('maqamTrainer', JSON.stringify(st)); } catch (e) {} };
 
-let target = 0;          // Index der Ziel-Stufe
+let target = -1;         // Index in degs(); -1 = noch nicht gesetzt → Grundton
 let score = 0;           // Anzahl gehaltener Treffer
 let holdMs = 0;          // wie lange der Ton schon im Toleranzbereich ist
 let seqOn = false, seqIdx = 0; // Tonleiter-Übung
@@ -132,13 +133,21 @@ const HOLD_NEED = 1200;  // ms halten für einen Treffer
 const hist = [];         // Verlauf: {t, c} (c = Cent relativ zum Grundton, null = Stille)
 
 const maq = () => MAQ.find(m => m.id === st.maqam) || MAQ[0];
+/* Alle Tasten: Stufen unter dem Grundton (bis −500 ¢, wie im Qarar der Rezitation) + Hauptleiter */
+const degs = () => {
+  const m = maq().c;
+  const low = m.filter(v => v > 0 && v < 1200 && v - 1200 >= -500).map(v => ({c: v - 1200, low: true}));
+  return [...low, ...m.map(v => ({c: v, low: false}))];
+};
+const tonicIdx = () => degs().findIndex(d => d.c === 0);       // Index des Grundtons in der Liste
 const rootHz = () => 440 * 2 ** ((st.root - 69) / 12) * 2 ** (st.fine / 1200);
 
 /* Name einer Stufe: Grundton + Cent → Notenname, Viertelton als ↑ */
-function degName(c) {
+function degName(c, withOct = true) {
   const abs = (st.root % 12) * 100 + c;
   const semi = Math.floor(abs / 100 + 1e-6), rem = abs - semi * 100;
-  return T12[((semi % 12) + 12) % 12] + (rem >= 25 ? '↑' : '');
+  const oct = withOct ? Math.floor((st.root - (st.root % 12) + semi) / 12 - 1) : ''; // Oktavnummer (C3 = 130,8 Hz)
+  return T12[((semi % 12) + 12) % 12] + oct + (rem >= 25 ? '↑' : '');       // z. B. Bb2, Eb3↑
 }
 
 /* ---------- UI aufbauen ---------- */
@@ -147,11 +156,14 @@ $('root').innerHTML = ROOTS.map(r => `<option value="${r.midi}">${r.name}</optio
 $('maqam').value = st.maqam; $('root').value = st.root; $('fine').value = st.fine; $('tol').value = st.tol;
 
 function renderSteps() {
-  const m = maq();
+  const m = maq(), d = degs(), t0 = tonicIdx();
+  if (target < 0 || target >= d.length) target = t0;          // Standard: Grundton
   $('arName').textContent = m.ar;
-  $('steps').innerHTML = m.c.map((c, i) =>
-    `<button data-i="${i}" class="${i === target ? 'tgt' : ''}"><b>${degName(c)}</b><small>Stufe ${i + 1} · ${c}¢</small></button>`).join('');
-  $('tgtName').textContent = `Stufe ${target + 1} (${degName(m.c[target])})`;
+  // Stufen-Nummer relativ zum Grundton; tiefe Stufen tragen ein "tief"
+  const lbl = i => d[i].low ? 'tief' : 'Stufe ' + (i - t0 + 1);
+  $('steps').innerHTML = d.map((x, i) =>
+    `<button data-i="${i}" data-c="${x.c}" class="${i === target ? 'tgt' : ''} ${x.low ? 'low' : ''}"><b>${degName(x.c)}</b><small>${lbl(i)} · ${x.c}¢</small></button>`).join('');
+  $('tgtName').textContent = `${lbl(target)} (${degName(d[target].c)})`;
 }
 renderSteps();
 
@@ -233,17 +245,17 @@ function feed(hz, t, live) {
   while (hist.length && t - hist[0].t > 8000) hist.shift();   // nur letzte 8 s anzeigen
   if (c === null) { $('rCents').textContent = '…'; $('rHz').innerHTML = '&nbsp;'; holdMs = Math.max(0, holdMs - 50); updHold(); return; }
   const nb = nearest(c), ok = Math.abs(nb.dv) <= st.tol;
-  $('rDeg').textContent = degName(((nb.v % 1200) + 1200) % 1200);
+  $('rDeg').textContent = degName(nb.v);                       // inkl. Oktave, z. B. C3
   $('rDeg').className = 'deg ' + (ok ? 'ok' : 'off');
   $('rCents').textContent = (nb.dv > 0 ? '+' : '') + Math.round(nb.dv) + ' ¢ ' + (ok ? '✓' : nb.dv > 0 ? 'zu hoch' : 'zu tief');
   $('rCents').className = 'cents ' + (ok ? 'ok' : 'off');
   $('rHz').textContent = hz.toFixed(1) + ' Hz';
-  // Zielprüfung: gilt für die Ziel-Stufe in jeder Oktave
-  const tc = maq().c[target], dTgt = [-1200, 0, 1200].map(o => c - (tc + o)).reduce((a, b) => Math.abs(a) < Math.abs(b) ? a : b);
+  // Zielprüfung: genau dieser Ton in genau dieser Oktave
+  const dTgt = c - degs()[target].c;
   holdMs = Math.abs(dTgt) <= st.tol ? holdMs + 50 : Math.max(0, holdMs - 25); // Ausreißer kosten wenig
   if (holdMs >= HOLD_NEED) { score++; $('score').textContent = score; holdMs = 0; if (seqOn) nextSeq(); }
   updHold();
-  document.querySelectorAll('#steps button').forEach(b => b.classList.toggle('hit', ok && +b.dataset.i === nb.i));
+  document.querySelectorAll('#steps button').forEach(b => b.classList.toggle('hit', ok && +b.dataset.c === nb.v));
 }
 const updHold = () => { $('hold').style.width = Math.min(100, holdMs / HOLD_NEED * 100) + '%'; };
 
@@ -255,15 +267,15 @@ function draw() {
   // Browser liefern light-dark(...) roh zurück; über color auf einem Hilfselement wird daraus rgb(...)
   const col = k => { probe.style.color = `var(${k})`; return getComputedStyle(probe).color; };
   const lo = -500, hi = 1500, y = c => H - 14 - (c - lo) / (hi - lo) * (H - 28);
-  const lab = W > 420 ? 46 : 34;
+  const lab = W > 420 ? 56 : 46;   // Platz für Namen mit Oktave (z. B. Bb2)
   // Stufen-Linien
   ctx.font = '13px "Readex Pro",sans-serif'; ctx.textBaseline = 'middle';
   for (const oct of [-1200, 0, 1200]) maq().c.forEach((v, i) => {
     const c = v + oct; if (c < lo || c > hi) return;
-    const yy = y(c), isT = i === target;
+    const yy = y(c), isT = c === degs()[target].c;
     ctx.strokeStyle = isT ? col('--cobalt') : col('--line'); ctx.lineWidth = isT ? 2 : 1;
     ctx.beginPath(); ctx.moveTo(lab, yy); ctx.lineTo(W, yy); ctx.stroke();
-    if (oct === 0 || i === 0) { ctx.fillStyle = isT ? col('--cobalt') : col('--mute'); ctx.fillText(degName(((c % 1200) + 1200) % 1200), 6, yy); }
+    ctx.fillStyle = isT ? col('--cobalt') : col('--mute'); ctx.fillText(degName(c), 6, yy);
   });
   // Stimm-Kurve
   if (hist.length > 1) {
@@ -317,7 +329,7 @@ async function analyzeFile(f) {
     const a = getAC(), audio = await a.decodeAudioData(await f.arrayBuffer());
     const data = audio.getChannelData(0), sr = audio.sampleRate, win = 2048, hop = 1024;
     live = false; hist.length = 0;
-    const stats = maq().c.map(() => ({n:0, sum:0}));
+    const stats = new Map();                                  // Cent-Wert → {n, sum}
     let voiced = 0, inTol = 0;
     for (let i = 0; i + win < data.length; i += hop) {
       const hz = yin(data.subarray(i, i + win), sr), t = i / sr * 1000;
@@ -325,25 +337,29 @@ async function analyzeFile(f) {
       if (hz > 0) {
         const nb = nearest(1200 * Math.log2(hz / rootHz())); voiced++;
         if (Math.abs(nb.dv) <= st.tol) inTol++;
-        if (Math.abs(nb.dv) <= 60) { stats[nb.i].n++; stats[nb.i].sum += nb.dv; } // Abweichung je Stufe
+        if (Math.abs(nb.dv) <= 60) { const s = stats.get(nb.v) || {n:0, sum:0}; s.n++; s.sum += nb.dv; stats.set(nb.v, s); } // Abweichung je Ton
       }
       if (i % (hop * 200) === 0) await new Promise(r => setTimeout(r)); // UI nicht blockieren
     }
     draw();
     const pct = voiced ? Math.round(inTol / voiced * 100) : 0;
-    const per = stats.map((s, i) => s.n > 5 ? `${degName(maq().c[i])}: ${s.sum / s.n > 0 ? '+' : ''}${Math.round(s.sum / s.n)} ¢` : null).filter(Boolean).join(' · ');
+    const per = [...stats].sort((a, b) => a[0] - b[0]).map(([v, s]) => s.n > 5 ? `${degName(v)}: ${s.sum / s.n > 0 ? '+' : ''}${Math.round(s.sum / s.n)} ¢` : null).filter(Boolean).join(' · ');
     $('msg').innerHTML = `<b>${pct}% der gesungenen Zeit</b> innerhalb ±${st.tol} ¢ einer Stufe. Durchschnittliche Abweichung je Stufe: ${per || '–'}`;
   } catch (e) { $('msg').textContent = 'Datei konnte nicht gelesen werden (' + e.message + ').'; }
 }
 
 /* ---------- Tonleiter-Übung ---------- */
-function seqOrder() { const n = maq().c.length; return [...Array(n).keys(), ...[...Array(n - 1).keys()].reverse()]; }
+function seqOrder() {
+  const t0 = tonicIdx(), n = degs().length, up = [];
+  for (let i = t0; i < n; i++) up.push(i);                    // Grundton bis oben
+  return [...up, ...up.slice(0, -1).reverse()];               // und wieder zurück
+}
 function nextSeq() {
   const o = seqOrder(); seqIdx = (seqIdx + 1) % o.length; setTarget(o[seqIdx], true);
 }
 function setTarget(i, play) {
   target = i; holdMs = 0; updHold(); renderSteps(); draw();
-  if (play) { const a = getAC(); tone(hzOf(maq().c[i]), a.currentTime + .05, 1.1); }
+  if (play) { const a = getAC(); tone(hzOf(degs()[i].c), a.currentTime + .05, 1.1); }
 }
 
 /* ---------- Events ---------- */
@@ -352,16 +368,16 @@ $('micBtn').addEventListener('click', () => { if (!live) startMic(); else getAC(
 $('file').addEventListener('change', e => { if (e.target.files[0]) analyzeFile(e.target.files[0]); e.target.value = ''; });
 $('scaleBtn').addEventListener('click', () => {
   const a = getAC(), t0 = a.currentTime + .05;
-  seqOrder().forEach((i, k) => tone(hzOf(maq().c[i]), t0 + k * .6, .58)); // hoch und wieder runter
+  seqOrder().forEach((i, k) => tone(hzOf(degs()[i].c), t0 + k * .6, .58)); // hoch und wieder runter
 });
 $('droneBtn').addEventListener('click', toggleDrone);
 $('seqBtn').addEventListener('click', () => {
   seqOn = !seqOn; $('seqBtn').setAttribute('aria-pressed', seqOn);
-  if (seqOn) { seqIdx = 0; setTarget(0, true); }
+  if (seqOn) { seqIdx = 0; setTarget(seqOrder()[0], true); }
 });
 const onSet = () => {
   st = {maqam:$('maqam').value, root:+$('root').value, fine:+$('fine').value || 0, tol:+$('tol').value};
-  save(); if (target >= maq().c.length) target = 0;
+  save(); target = -1;                                           // nach Maqam-/Grundton-Wechsel zurück auf den Grundton
   if (drone) { toggleDrone(); toggleDrone(); }                  // Drone auf neuen Grundton setzen
   $('subline').textContent = `Grundton ${rootHz().toFixed(1)} Hz · tippe eine Stufe zum Anhören, dann sing sie nach.`;
   renderSteps(); draw();
